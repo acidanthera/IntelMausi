@@ -193,6 +193,8 @@ bool IntelMausi::init(OSDictionary *properties)
         isRssSet = false;
         wolCapable = false;
         wolActive = false;
+        wolPwrOff = false;
+        mausiwoloverride = false;
         enableCSO6 = false;
         pciPMCtrlOffset = 0;
         maxLatency = 0;
@@ -253,16 +255,7 @@ void IntelMausi::free()
 
 bool IntelMausi::start(IOService *provider)
 {
-    int tmp = 0;
     bool result;
-
-    if (!PE_parse_boot_argn("-mausiwol", &tmp, sizeof(tmp))) {
-        tmp = provider->getProperty("mausi-force-wol") != nullptr;
-    }
-
-    if (tmp != 0) {
-        wolCapable = wolActive = true;
-    }
 
     result = super::start(provider);
 
@@ -323,6 +316,11 @@ bool IntelMausi::start(IOService *provider)
         IOLog("[IntelMausi]: attachInterface() failed.\n");
         goto error4;
     }
+
+    if (PE_parse_boot_argn("mausi-wol-override", &mausiwoloverride, sizeof(mausiwoloverride))) {
+        wolPwrOff = true;
+    }
+
     pciDevice->close(this);
     result = true;
 
@@ -437,6 +435,7 @@ void IntelMausi::systemWillShutdown(IOOptionBits specifier)
     DebugLog("[IntelMausi]: systemWillShutdown() ===>\n");
 
     if ((kIOMessageSystemWillPowerOff | kIOMessageSystemWillRestart) & specifier) {
+        setWakeOnLanFromShutdown();
         disable(netif);
 
         /* Restore the original MAC address. */
@@ -1533,6 +1532,39 @@ IOReturn IntelMausi::setWakeOnMagicPacket(bool active)
     return result;
 }
 
+void IntelMausi::setWakeOnLanFromShutdown()
+{
+    DebugLog ("[IntelMausi]: setWakeOnLanFromShutdown() ===>\n");
+
+    if (wolCapable) {
+        if (!wolPwrOff) {
+            unsigned long wakeSetting = 0;
+
+            getAggressiveness(kPMEthernetWakeOnLANSettings, &wakeSetting);
+
+            if (kIOEthernetWakeOnMagicPacket & wakeSetting) {
+                wolActive = true;
+                DebugLog("[IntelMausi]: Wake on magic packet enabled.\n");
+            }
+            if (!isEnabled && wolActive) {
+                intelEnable();
+                intelDisable();
+                DebugLog("[IntelMausi]: Wake on LAN from shutdown active.\n");
+            }
+        } else {
+            wolActive = mausiwoloverride;
+            DebugLog("[IntelMausi]: Wake on magic packet %s.\n", wolActive ? "enabled" : "disabled");
+            if (!isEnabled && wolActive) {
+                intelEnable();
+                intelDisable();
+                DebugLog("[IntelMausi]: Wake on LAN from shutdown active.\n");
+            }
+        }
+    }
+
+    DebugLog ("[IntelMausi]: setWakeOnLanFromShutdown() <===\n");
+}
+
 IOReturn IntelMausi::getPacketFilters(const OSSymbol *group, UInt32 *filters) const
 {
     IOReturn result = kIOReturnSuccess;
@@ -2554,7 +2586,7 @@ bool IntelMausi::intelStart()
          e1000e_get_hw_control(adapter);
      */
 
-    DebugLog("[IntelMausi]: %s (Rev. %u), %02x:%02x:%02x:%02x:%02x:%02x\n",
+    DebugLog("[IntelMausi]: %s (Rev. %u), %02X:%02X:%02X:%02X:%02X:%02X\n",
           deviceTable[chip].deviceName, pciDeviceData.revision,
           mac->addr[0], mac->addr[1], mac->addr[2], mac->addr[3], mac->addr[4], mac->addr[5]);
     result = true;

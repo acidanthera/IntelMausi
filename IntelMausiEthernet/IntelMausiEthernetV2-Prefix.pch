@@ -65,3 +65,4 @@ extern "C" {
 #include "mdio.h"
 #include "uapi-ip.h"
 #include "uapi-pci_regs.h"
+#include <IOKit/IOMapper.h>

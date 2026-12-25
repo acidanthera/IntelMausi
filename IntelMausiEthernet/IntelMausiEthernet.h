@@ -18,9 +18,10 @@
  * This driver is based on Intel's E1000e driver for Linux.
  */
 
+#include "MausiRxPool.hpp"
+
 extern "C" {
     #include "e1000.h"
-    #include <kdp/kdp_support.h>
 }
 
 #ifdef DEBUG
@@ -29,7 +30,7 @@ extern "C" {
 #define DebugLog(args...)
 #endif
 
-#define    RELEASE(x)    if(x){(x)->release();(x)=NULL;}
+#define	RELEASE(x)	if(x){(x)->release();(x)=NULL;}
 
 #define intelWriteMem8(reg, val8)       _OSWriteInt8((baseAddr), (reg), (val8))
 #define intelWriteMem16(reg, val16)     OSWriteLittleInt16((baseAddr), (reg), (val16))
@@ -39,17 +40,12 @@ extern "C" {
 #define intelReadMem32(reg)             OSReadLittleInt32((baseAddr), (reg))
 #define intelFlush()                    OSReadLittleInt32((baseAddr), (E1000_STATUS))
 
-/* RSS keys are 40 or 52 bytes long */
-#define INTEL_RSS_KEY_LEN 52
-
-#define super IOEthernetController
-
 enum
 {
-    MEDIUM_INDEX_AUTO = 0,
-    MEDIUM_INDEX_10HD,
-    MEDIUM_INDEX_10FD,
-    MEDIUM_INDEX_100HD,
+	MEDIUM_INDEX_AUTO = 0,
+	MEDIUM_INDEX_10HD,
+	MEDIUM_INDEX_10FD,
+	MEDIUM_INDEX_100HD,
     MEDIUM_INDEX_100FD,
     MEDIUM_INDEX_100FDFC,
     MEDIUM_INDEX_1000FD,
@@ -58,7 +54,7 @@ enum
     MEDIUM_INDEX_1000FDFCEEE,
     MEDIUM_INDEX_100FDEEE,
     MEDIUM_INDEX_100FDFCEEE,
-    MEDIUM_INDEX_COUNT
+	MEDIUM_INDEX_COUNT
 };
 
 #define MBit 1000000
@@ -85,35 +81,52 @@ enum {
 
 #define kTransmitQueueCapacity  1000
 
-/* With up to 40 segments we should be on the save side. */
-#define kMaxSegs 40
-
-#define kTxSpareDescs   16
+/* With up to 32 segments we should be on the save side. */
+#define kMaxSegs 32
 
 /* The number of descriptors must be a power of 2. */
-#define kNumTxDesc      1024        /* Number of Tx descriptors */
-#define kNumRxDesc      512         /* Number of Rx descriptors */
-#define kNumKdpDesc     kNumTxDesc  /* Number of Kdp descriptors */
+#define kNumTxDesc      512    /* Number of Tx descriptors */
+#define kNumRxDesc      512     /* Number of Rx descriptors */
 #define kTxLastDesc    (kNumTxDesc - 1)
 #define kRxLastDesc    (kNumRxDesc - 1)
 #define kTxDescMask    (kNumTxDesc - 1)
 #define kRxDescMask    (kNumRxDesc - 1)
 #define kTxDescSize    (kNumTxDesc*sizeof(struct e1000_data_desc))
 #define kRxDescSize    (kNumRxDesc*sizeof(union e1000_rx_desc_extended))
+#define kRxBufArraySize (kNumRxDesc * sizeof(intelRxBufferInfo))
+#define kTxBufArraySize (kNumTxDesc * sizeof(intelTxBufferInfo))
+
+/* Numbers of IOMemoryDescriptors and IORanges for tx */
+#define kNumTxMemDesc       (kNumTxDesc / 2)
+#define kTxMemDescMask      (kNumTxMemDesc - 1)
+#define kNumTxRanges        (kNumTxDesc + kMaxSegs)
+#define kTxRangeMask        kTxDescMask
+#define kTxMapMemSize       sizeof(struct intelTxMapInfo)
+
+/* Numbers of IOMemoryDescriptors and batch size for rx */
+#define kRxMemBaseShift 4
+#define kNumRxMemDesc   (kNumRxDesc >> kRxMemBaseShift)
+#define kRxMapMemSize   (sizeof(struct intelRxMapInfo))
+#define kRxMemBatchSize (kNumRxDesc / kNumRxMemDesc)
+#define kRxMemDescMask  (kRxMemBatchSize - 1)
+#define kRxMemBaseMask  ~kRxMemDescMask
 
 /* This is the receive buffer size (must be large enough to hold a packet). */
-#define kRxBufferPktSize 2048
-#define kRxNumSpareMbufs 100
-#define kMCFilterLimit 32
-#define kMaxRxQueques 1
-#define kMaxMtu 9000
-#define kMaxPacketSize (kMaxMtu + ETH_HLEN + ETH_FCS_LEN)
+#define kRxBufferSize   PAGE_SIZE
+#define kMCFilterLimit  32
+#define kMaxRxQueques   1
+#define kMaxMtu         9000
+#define kMaxPacketSize  (kMaxMtu + ETH_HLEN + ETH_FCS_LEN)
+
+/* MausiRxPool capacities */
+#define kRxPoolClstCap   100    /* mbufs with 4k cluster*/
+#define kRxPoolMbufCap   50     /* mbufs without clusters */
 
 /* statitics timer period in ms. */
 #define kTimeoutMS 1000
 
 /* Treshhold value to wake a stalled queue */
-#define kTxQueueWakeTreshhold (kNumTxDesc / 4)
+#define kTxQueueWakeTreshhold (kNumTxDesc / 8)
 
 /* transmitter deadlock treshhold in seconds. */
 #define kTxDeadlockTreshhold 2
@@ -167,20 +180,20 @@ enum {
 
 /* mask to determine if packets should be dropped due to frame errors */
 #define E1000_RXDLGC_ERR_FRAME_ERR_MASK ( \
-    E1000_RXDLGC_ERR_CE  |        \
-    E1000_RXDLGC_ERR_SE  |        \
-    E1000_RXDLGC_ERR_SEQ |        \
-    E1000_RXDLGC_ERR_CXE |        \
+    E1000_RXDLGC_ERR_CE  |		\
+    E1000_RXDLGC_ERR_SE  |		\
+    E1000_RXDLGC_ERR_SEQ |		\
+    E1000_RXDLGC_ERR_CXE |		\
     E1000_RXDLGC_ERR_RXE)
 
-#define E1000_TX_FLAGS_CSUM        0x00000001
-#define E1000_TX_FLAGS_VLAN        0x00000002
-#define E1000_TX_FLAGS_TSO        0x00000004
-#define E1000_TX_FLAGS_IPV4        0x00000008
-#define E1000_TX_FLAGS_NO_FCS        0x00000010
-#define E1000_TX_FLAGS_HWTSTAMP        0x00000020
-#define E1000_TX_FLAGS_VLAN_MASK    0xffff0000
-#define E1000_TX_FLAGS_VLAN_SHIFT    16
+#define E1000_TX_FLAGS_CSUM		0x00000001
+#define E1000_TX_FLAGS_VLAN		0x00000002
+#define E1000_TX_FLAGS_TSO		0x00000004
+#define E1000_TX_FLAGS_IPV4		0x00000008
+#define E1000_TX_FLAGS_NO_FCS		0x00000010
+#define E1000_TX_FLAGS_HWTSTAMP		0x00000020
+#define E1000_TX_FLAGS_VLAN_MASK	0xffff0000
+#define E1000_TX_FLAGS_VLAN_SHIFT	16
 
 #define E1000_TXD_OPTS_IXSM     0x00000100
 #define E1000_TXD_OPTS_TXSM     0x00000200
@@ -239,12 +252,14 @@ enum
 };
 
 #define kParamName "Driver Parameters"
+#define kEnableTSO4Name "enableTSO4"
+#define kEnableTSO6Name "enableTSO6"
 #define kEnableCSO6Name "enableCSO6"
-#define kEnableWoMName "enableWakeOnAddrMatch"
+#define kEnableWakeS5Name "enableWakeS5"
 #define kIntrRate10Name "maxIntrRate10"
 #define kIntrRate100Name "maxIntrRate100"
 #define kIntrRate1000Name "maxIntrRate1000"
-#define kDriverVersionName "Driver_Version"
+#define kDriverVersionName "DriverVersion"
 #define kNameLenght 64
 
 #define kRxAbsTime10Name "rxAbsTime10"
@@ -264,107 +279,128 @@ struct intelDevice {
 
 #define kInvalidRingIndex 0xffffffff;
 
-struct intelTxBufferInfo {
+typedef struct intelTxBufferInfo {
     mbuf_t mbuf;
     UInt32 numDescs;
     UInt32 pad;
-};
-struct intelRxBufferInfo {
+} intelTxBufferInfo;
+
+typedef struct intelRxBufferInfo {
     mbuf_t mbuf;
     IOPhysicalAddress64 phyAddr;
+} intelRxBufferInfo;
+
+/*
+ * Indicates if a tx IOMemoryDescriptor is in the prepared
+ * (active) or completed state (inactive).
+ */
+enum
+{
+    kIOMemoryInactive = 0,
+    kIOMemoryActive = 1
 };
+
+typedef struct intelTxMapInfo {
+    UInt16 txNextMem2Use;
+    UInt16 txNextMem2Free;
+    SInt16 txNumFreeMem;
+    IOMemoryDescriptor *txMemIO[kNumTxMemDesc];
+    IOAddressRange txMemRange[kNumTxRanges];
+    IOAddressRange txSCRange[kMaxSegs];
+} intelTxMapInfo;
+
+typedef struct intelRxMapInfo {
+    IOMemoryDescriptor *rxMemIO[kNumRxMemDesc];
+    IOAddressRange rxMemRange[kNumRxDesc];
+} intelRxMapInfo;
 
 struct IntelRxDesc {
     UInt64 bufferAddr;
     UInt64 status;
 };
 
-/*
- * Keep alive address data as supported by hardware with a
- * maximum of:
- *  3 IPv4 addresses
- *  4 IPv6 addresses
+/**
+ *  Known kernel versions
  */
-#define kMaxAddrV4 3
-#define kMaxAddrV6 4
-
-#define kLLAPrefix  0xfe800000
-#define kLLAMask    0xffc00000
-#define kULAPrefix  0xfc000000
-#define kULAMask    0xfe000000
-
-struct IntelAddrData {
-    UInt16 ipV6Count;
-    UInt16 ipV4Count;
-    struct in6_addr ipV6Addr[kMaxAddrV6];
-    UInt32 ipV4Addr[kMaxAddrV4];
+enum KernelVersion {
+    Tiger         = 8,
+    Leopard       = 9,
+    SnowLeopard   = 10,
+    Lion          = 11,
+    MountainLion  = 12,
+    Mavericks     = 13,
+    Yosemite      = 14,
+    ElCapitan     = 15,
+    Sierra        = 16,
+    HighSierra    = 17,
+    Mojave        = 18,
+    Catalina      = 19,
+    BigSur        = 20,
+    Monterey      = 21,
+    Ventura       = 22,
+    Sonoma        = 23,
+    Sequoia       = 24,
+    Tahoe         = 25,
 };
+
+extern const int version_major;
+
+#define super IOEthernetController
 
 class IntelMausi : public super
 {
-
-    OSDeclareDefaultStructors(IntelMausi)
-
+	
+	OSDeclareDefaultStructors(IntelMausi)
+	
 public:
-    /* IOService (or its superclass) methods. */
-    virtual bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
-    virtual void stop(IOService *provider) APPLE_KEXT_OVERRIDE;
-    virtual bool init(OSDictionary *properties) APPLE_KEXT_OVERRIDE;
-    virtual void free() APPLE_KEXT_OVERRIDE;
-
-    /* Power Management Support */
-    virtual IOReturn registerWithPolicyMaker(IOService *policyMaker) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setPowerState(unsigned long powerStateOrdinal, IOService *policyMaker) APPLE_KEXT_OVERRIDE;
-    virtual void systemWillShutdown(IOOptionBits specifier) APPLE_KEXT_OVERRIDE;
-
-    /* IONetworkController methods. */
-    virtual IOReturn enable(IONetworkInterface *netif) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn disable(IONetworkInterface *netif) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn enable(IOKernelDebugger *debugger) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn disable(IOKernelDebugger *debugger) APPLE_KEXT_OVERRIDE;
-
-    virtual void receivePacket(void *pkt, UInt32 *pktSizeOut, UInt32 timeout) APPLE_KEXT_OVERRIDE;
-    virtual void sendPacket(void *pkt, UInt32 pktSize) APPLE_KEXT_OVERRIDE;
-
-#ifdef __PRIVATE_SPI__
-    virtual IOReturn outputStart(IONetworkInterface *interface, IOOptionBits options) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setInputPacketPollingEnable(IONetworkInterface *interface, bool enabled) APPLE_KEXT_OVERRIDE;
-    virtual void pollInputPackets(IONetworkInterface *interface, uint32_t maxCount, IOMbufQueue *pollQueue, void *context) APPLE_KEXT_OVERRIDE;
-#else
-    virtual UInt32 outputPacket(mbuf_t m, void *param) APPLE_KEXT_OVERRIDE;
-#endif /* __PRIVATE_SPI__ */
-
-    virtual void getPacketBufferConstraints(IOPacketBufferConstraints *constraints) const APPLE_KEXT_OVERRIDE;
-
-    virtual IOOutputQueue* createOutputQueue() APPLE_KEXT_OVERRIDE;
-
-    virtual const OSString* newVendorString() const APPLE_KEXT_OVERRIDE;
-    virtual const OSString* newModelString() const APPLE_KEXT_OVERRIDE;
-
-    virtual IOReturn selectMedium(const IONetworkMedium *medium) APPLE_KEXT_OVERRIDE;
-    virtual bool configureInterface(IONetworkInterface *interface) APPLE_KEXT_OVERRIDE;
-
-    virtual bool createWorkLoop() APPLE_KEXT_OVERRIDE;
-    virtual IOWorkLoop* getWorkLoop() const APPLE_KEXT_OVERRIDE;
-
-    /* Methods inherited from IOEthernetController. */
-    virtual IOReturn getHardwareAddress(IOEthernetAddress *addr) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setHardwareAddress(const IOEthernetAddress *addr) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setPromiscuousMode(bool active) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setMulticastMode(bool active) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setMulticastList(IOEthernetAddress *addrs, UInt32 count) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn getChecksumSupport(UInt32 *checksumMask, UInt32 checksumFamily, bool isOutput) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn getMinPacketSize(UInt32 *minSize) const APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setWakeOnMagicPacket(bool active) APPLE_KEXT_OVERRIDE;
-    virtual IOReturn getPacketFilters(const OSSymbol *group, UInt32 *filters) const APPLE_KEXT_OVERRIDE;
-
-    virtual UInt32 getFeatures() const APPLE_KEXT_OVERRIDE;
-    virtual IOReturn getMaxPacketSize(UInt32 * maxSize) const APPLE_KEXT_OVERRIDE;
-    virtual IOReturn setMaxPacketSize(UInt32 maxSize) APPLE_KEXT_OVERRIDE;
+	/* IOService (or its superclass) methods. */
+	virtual bool start(IOService *provider) override;
+	virtual void stop(IOService *provider) override;
+	virtual bool init(OSDictionary *properties) override;
+	virtual void free() override;
+	
+	/* Power Management Support */
+	virtual IOReturn registerWithPolicyMaker(IOService *policyMaker) override;
+    virtual IOReturn setPowerState(unsigned long powerStateOrdinal, IOService *policyMaker) override;
+	virtual void systemWillShutdown(IOOptionBits specifier) override;
+    
+	/* IONetworkController methods. */
+	virtual IOReturn enable(IONetworkInterface *netif) override;
+	virtual IOReturn disable(IONetworkInterface *netif) override;
+	
+    virtual IOReturn outputStart(IONetworkInterface *interface, IOOptionBits options) override;
+    virtual IOReturn setInputPacketPollingEnable(IONetworkInterface *interface, bool enabled) override;
+    virtual void pollInputPackets(IONetworkInterface *interface, uint32_t maxCount, IOMbufQueue *pollQueue, void *context) override;
+	
+	virtual void getPacketBufferConstraints(IOPacketBufferConstraints *constraints) const override;
+	
+	virtual IOOutputQueue* createOutputQueue() override;
+	
+	virtual const OSString* newVendorString() const override;
+	virtual const OSString* newModelString() const override;
+	
+	virtual IOReturn selectMedium(const IONetworkMedium *medium) override;
+	virtual bool configureInterface(IONetworkInterface *interface) override;
+	
+	virtual bool createWorkLoop() override;
+	virtual IOWorkLoop* getWorkLoop() const override;
+	
+	/* Methods inherited from IOEthernetController. */
+	virtual IOReturn getHardwareAddress(IOEthernetAddress *addr) override;
+	virtual IOReturn setHardwareAddress(const IOEthernetAddress *addr) override;
+	virtual IOReturn setPromiscuousMode(bool active) override;
+	virtual IOReturn setMulticastMode(bool active) override;
+	virtual IOReturn setMulticastList(IOEthernetAddress *addrs, UInt32 count) override;
+	virtual IOReturn getChecksumSupport(UInt32 *checksumMask, UInt32 checksumFamily, bool isOutput) override;
+	virtual IOReturn getMinPacketSize(UInt32 *minSize) const override;
+    virtual IOReturn setWakeOnMagicPacket(bool active) override;
+    virtual IOReturn getPacketFilters(const OSSymbol *group, UInt32 *filters) const override;
+    
+    virtual UInt32 getFeatures() const override;
+    virtual IOReturn getMaxPacketSize(UInt32 * maxSize) const override;
+    virtual IOReturn setMaxPacketSize(UInt32 maxSize) override;
 
 private:
-    IOReturn driverEnable();
-    IOReturn driverDisable();
     bool initPCIConfigSpace(IOPCIDevice *provider);
     void initPCIPowerManagment(IOPCIDevice *provider, const struct e1000_info *ei);
     inline void intelEnablePCIDevice(IOPCIDevice *provider);
@@ -374,34 +410,43 @@ private:
     bool setupMediumDict();
     bool initEventSources(IOService *provider);
     void interruptOccurred(OSObject *client, IOInterruptEventSource *src, int count);
-    void txInterrupt(IOOptionBits options = 0);
-    void freePacketEx(mbuf_t pkt, IOOptionBits options = 0);
-    void kdpStartup();
-    bool isKdpPacket(UInt8 *data, UInt32 len);
-
-#ifdef __PRIVATE_SPI__
+    void interruptOccurredVTD(OSObject *client, IOInterruptEventSource *src, int count);
+    void txInterrupt();
+    
     UInt32 rxInterrupt(IONetworkInterface *interface, uint32_t maxCount, IOMbufQueue *pollQueue, void *context);
-#else
-    void rxInterrupt();
-#endif /* __PRIVATE_SPI__ */
+    UInt32 rxInterruptVTD(IONetworkInterface *interface, uint32_t maxCount, IOMbufQueue *pollQueue, void *context);
 
-    bool setupDMADescriptors();
-    void freeDMADescriptors();
+    UInt32 txMapPacket(mbuf_t packet, IOPhysicalSegment *vector, UInt32 maxSegs);
+    void txUnmapPacket();
+    UInt16 rxMapBuffers(UInt16 index, UInt16 count, bool update);
+
+    bool setupRxResources();
+    void freeRxResources();
+    bool setupTxResources();
+    void freeTxResources();
+
     void clearDescriptors();
     void checkLinkStatus();
     void updateStatistics(struct e1000_adapter *adapter);
     void setLinkUp();
     void setLinkDown();
     bool checkForDeadlock();
+    
+    bool setupRxMap();
+    void freeRxMap();
+    bool setupTxMap();
+    void freeTxMap();
 
     /* Jumbo frame support methods */
-    void discardPacketFragment(bool extended = false);
-
+    void discardPacketFragment();
+    
     /* Hardware specific methods */
     bool intelIdentifyChip();
     bool intelStart();
     void intelEEPROMChecks(struct e1000_adapter *adapter);
-    void intelEnableIRQ(struct e1000_adapter *adapter);
+    void intelInitTxRing();
+    void intelInitRxRing();
+    void intelEnableIRQ(UInt32 newMask);
     void intelDisableIRQ();
     void intelUpdateTxDescTail(UInt32 index);
     void intelUpdateRxDescTail(UInt32 index);
@@ -421,7 +466,6 @@ private:
     void intelUpdateAdaptive(struct e1000_hw *hw);
     void intelVlanStripDisable(struct e1000_adapter *adapter);
     void intelVlanStripEnable(struct e1000_adapter *adapter);
-    void intelRssKeyFill(void *buffer, size_t len);
     void intelSetupRssHash(struct e1000_adapter *adapter);
 
     void intelRestart();
@@ -431,44 +475,47 @@ private:
     void intelFlushRxRing(struct e1000_adapter *adapter);
     void intelFlushDescRings(struct e1000_adapter *adapter);
     void intelPhyReadStatus(struct e1000_adapter *adapter);
-    void intelInitPhyWakeup(UInt32 wufc, struct IntelAddrData *addrData);
-    void intelInitMacWakeup(UInt32 wufc, struct IntelAddrData *addrData);
+    void intelInitPhyWakeup(UInt32 wufc);
+    void intelInitMacWakeup(UInt32 wufc);
     void intelSetupAdvForMedium(const IONetworkMedium *medium);
     void intelFlushLPIC();
     void setMaxLatency(UInt32 linkSpeed);
-
+    
     UInt16 intelSupportsEEE(struct e1000_adapter *adapter);
     SInt32 intelEnableEEE(struct e1000_hw *hw, UInt16 mode);
-
-    inline void intelGetChecksumResult(mbuf_t m, UInt32 status);
-
-    void getAddressList(struct IntelAddrData *addr);
+    
+    void intelGetChecksumResult(mbuf_t m, UInt32 status);
 
     /* timer action */
     void timerAction(IOTimerEventSource *timer);
-
+    
 private:
-    IOWorkLoop *workLoop;
+	IOWorkLoop *workLoop;
     IOCommandGate *commandGate;
-    IOPCIDevice *pciDevice;
-    OSDictionary *mediumDict;
-    IONetworkMedium *mediumTable[MEDIUM_INDEX_COUNT];
-    IOBasicOutputQueue *txQueue;
-
-    IOInterruptEventSource *interruptSource;
-    IOTimerEventSource *timerSource;
-    IOEthernetInterface *netif;
-    IOMemoryMap *baseMap;
+	IOPCIDevice *pciDevice;
+	OSDictionary *mediumDict;
+	IONetworkMedium *mediumTable[MEDIUM_INDEX_COUNT];
+	IOBasicOutputQueue *txQueue;
+	
+	IOInterruptEventSource *interruptSource;
+	IOTimerEventSource *timerSource;
+	IOEthernetInterface *netif;
+	IOMemoryMap *baseMap;
     volatile void *baseAddr;
-    IOMemoryMap *flashMap;
+	IOMemoryMap *flashMap;
+    IOMapper *mapper;
     volatile void *flashAddr;
-
+    
     /* transmitter data */
     IODMACommand *txDescDmaCmd;
     IOBufferMemoryDescriptor *txBufDesc;
     IOPhysicalAddress64 txPhyAddr;
     struct e1000_data_desc *txDescArray;
     IOMbufNaturalMemoryCursor *txMbufCursor;
+    void *txBufArrayMem;
+    intelTxBufferInfo *txBufArray;
+    intelTxMapInfo *txMapInfo;
+    void *txMapMem;
     UInt64 txDescDoneCount;
     UInt64 txDescDoneLast;
     SInt32 txNumFreeDesc;
@@ -477,37 +524,43 @@ private:
     UInt16 txNextDescIndex;
     UInt16 txDirtyIndex;
     UInt16 txCleanBarrierIndex;
-
+    
     /* receiver data */
     IODMACommand *rxDescDmaCmd;
     IOBufferMemoryDescriptor *rxBufDesc;
     IOPhysicalAddress64 rxPhyAddr;
     union e1000_rx_desc_extended *rxDescArray;
-    IOMbufNaturalMemoryCursor *rxMbufCursor;
+    MausiRxPool *rxPool;
+    intelRxBufferInfo *rxBufArray;
+    void *rxBufArrayMem;
+    void *rxMapMem;
+    intelRxMapInfo *rxMapInfo;
     mbuf_t rxPacketHead;
     mbuf_t rxPacketTail;
     UInt32 rxPacketSize;
     IOEthernetAddress *mcAddrList;
     UInt32 mcListCount;
     UInt16 rxNextDescIndex;
+    UInt16 rxMapNextIndex;
     UInt16 rxCleanedCount;
-
+    
     /* power management data */
     unsigned long powerState;
-
+    
     /* statistics data */
     UInt32 deadlockWarn;
     IONetworkStats *netStats;
-    IOEthernetStats *etherStats;
-
+	IOEthernetStats *etherStats;
+    
     UInt32 chip;
     UInt32 chipType;
+    UInt32 intrMask;
     UInt32 intrThrValue10;
     UInt32 intrThrValue100;
     UInt32 intrThrValue1000;
     struct e1000_adapter adapterData;
     struct pci_dev pciDeviceData;
-
+    
     /* fine granular interrupt delay values */
     UInt32 rxAbsTime10;
     UInt32 rxAbsTime100;
@@ -519,38 +572,23 @@ private:
     UInt16 eeeMode;
     UInt8 pcieCapOffset;
     UInt8 pciPMCtrlOffset;
-
-    UInt8 rssHashKey[INTEL_RSS_KEY_LEN];
-
-#ifdef __PRIVATE_SPI__
+    
     IONetworkPacketPollingParameters pollParams;
-#endif /* __PRIVATE_SPI__ */
 
     /* flags */
-    bool isRssSet;
     bool isEnabled;
-    bool promiscusMode;
-    bool multicastMode;
+	bool promiscusMode;
+	bool multicastMode;
     bool linkUp;
-
-#ifdef __PRIVATE_SPI__
+    
     bool polling;
-#else
-    bool stalled;
-#endif /* __PRIVATE_SPI__ */
-
+    
     bool forceReset;
     bool wolCapable;
     bool wolActive;
+    bool enableTSO4;
+    bool enableTSO6;
     bool enableCSO6;
-    bool enableWoM;
-
-    /* mbuf_t arrays */
-    struct intelTxBufferInfo txBufArray[kNumTxDesc];
-    struct intelRxBufferInfo rxBufArray[kNumRxDesc];
-
-    /* debugger array pool */
-    mbuf_t kdpBufArray[kNumKdpDesc];
-    IOKernelDebugger *debugger;
-    bool hasDebugger;
+    bool enableWakeS5;
+    bool useAppleVTD;
 };

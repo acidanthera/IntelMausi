@@ -14,6 +14,8 @@
 		CE8DA2492519ADB6008C44E8 /* phy.c in Sources */ = {isa = PBXBuildFile; fileRef = D36B90E41C41BF0B00C1EB37 /* phy.c */; };
 		CE8DA24A2519ADB6008C44E8 /* IntelMausiHardware.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D31D52061A566F4800DD1F17 /* IntelMausiHardware.cpp */; };
 		CE8DA24B2519ADB6008C44E8 /* IntelMausiSetup.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D31D52021A566D8000DD1F17 /* IntelMausiSetup.cpp */; };
+		BA1000012519ADB6008C44E8 /* IntelMausiVTD.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BA1000052519ADB6008C44E8 /* IntelMausiVTD.cpp */; };
+		BA1000022519ADB6008C44E8 /* MausiRxPool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BA1000062519ADB6008C44E8 /* MausiRxPool.cpp */; };
 		CE8DA24C2519ADB6008C44E8 /* nvm.c in Sources */ = {isa = PBXBuildFile; fileRef = D36B90E11C41BF0B00C1EB37 /* nvm.c */; };
 		CE8DA24D2519ADB6008C44E8 /* manage.c in Sources */ = {isa = PBXBuildFile; fileRef = D36B90DE1C41BF0B00C1EB37 /* manage.c */; };
 		CE8DA24E2519ADB6008C44E8 /* ich8lan.c in Sources */ = {isa = PBXBuildFile; fileRef = D36B90DA1C41BF0B00C1EB37 /* ich8lan.c */; };
@@ -37,6 +39,8 @@
 		D3F3189F1AB3B0E300DA9D9A /* IntelMausiEthernet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D3CB5B821A4394A800A37FAA /* IntelMausiEthernet.cpp */; };
 		D3F318A21AB3B0E300DA9D9A /* IntelMausiHardware.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D31D52061A566F4800DD1F17 /* IntelMausiHardware.cpp */; };
 		D3F318A61AB3B0E300DA9D9A /* IntelMausiSetup.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D31D52021A566D8000DD1F17 /* IntelMausiSetup.cpp */; };
+		BA1000032519ADB6008C44E8 /* IntelMausiVTD.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BA1000052519ADB6008C44E8 /* IntelMausiVTD.cpp */; };
+		BA1000042519ADB6008C44E8 /* MausiRxPool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BA1000062519ADB6008C44E8 /* MausiRxPool.cpp */; };
 		D3F318AB1AB3B0E300DA9D9A /* mii.h in Headers */ = {isa = PBXBuildFile; fileRef = D3CB5B911A43969400A37FAA /* mii.h */; };
 		D3F318B11AB3B0E300DA9D9A /* if_ether.h in Headers */ = {isa = PBXBuildFile; fileRef = D3CB5B8F1A43969400A37FAA /* if_ether.h */; };
 		D3F318B21AB3B0E300DA9D9A /* mdio.h in Headers */ = {isa = PBXBuildFile; fileRef = D3CB5B901A43969400A37FAA /* mdio.h */; };
@@ -64,6 +68,9 @@
 		CE8DA2622519ADB6008C44E8 /* IntelSnowMausi.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IntelSnowMausi.kext; sourceTree = BUILT_PRODUCTS_DIR; };
 		CEAFDB4E22D0C66400728EF7 /* Changelog.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = Changelog.md; sourceTree = SOURCE_ROOT; };
 		D31D52021A566D8000DD1F17 /* IntelMausiSetup.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = IntelMausiSetup.cpp; sourceTree = "<group>"; };
+		BA1000052519ADB6008C44E8 /* IntelMausiVTD.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = IntelMausiVTD.cpp; sourceTree = "<group>"; };
+		BA1000062519ADB6008C44E8 /* MausiRxPool.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MausiRxPool.cpp; sourceTree = "<group>"; };
+		BA1000072519ADB6008C44E8 /* MausiRxPool.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = MausiRxPool.hpp; sourceTree = "<group>"; };
 		D31D52061A566F4800DD1F17 /* IntelMausiHardware.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = IntelMausiHardware.cpp; sourceTree = "<group>"; };
 		D36B90D61C41BF0B00C1EB37 /* defines.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = defines.h; sourceTree = "<group>"; };
 		D36B90D71C41BF0B00C1EB37 /* e1000.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = e1000.h; sourceTree = "<group>"; };
@@ -190,6 +197,9 @@
 				D3CB5B811A4394A800A37FAA /* IntelMausiEthernet.h */,
 				D3CB5B821A4394A800A37FAA /* IntelMausiEthernet.cpp */,
 				D31D52021A566D8000DD1F17 /* IntelMausiSetup.cpp */,
+				BA1000052519ADB6008C44E8 /* IntelMausiVTD.cpp */,
+				BA1000062519ADB6008C44E8 /* MausiRxPool.cpp */,
+				BA1000072519ADB6008C44E8 /* MausiRxPool.hpp */,
 				D31D52061A566F4800DD1F17 /* IntelMausiHardware.cpp */,
 				D36B90D51C41BF0B00C1EB37 /* Intel E1000e */,
 				D3CB5B8C1A43968000A37FAA /* Linux Compatibility */,
@@ -299,7 +309,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				CE8DA2732519AE4E008C44E8 /* PBXTargetDependency */,
 			);
 			name = IntelMausi;
 			productName = IntelMausiEthernet;
@@ -418,6 +427,8 @@
 				CE8DA2492519ADB6008C44E8 /* phy.c in Sources */,
 				CE8DA24A2519ADB6008C44E8 /* IntelMausiHardware.cpp in Sources */,
 				CE8DA24B2519ADB6008C44E8 /* IntelMausiSetup.cpp in Sources */,
+				BA1000012519ADB6008C44E8 /* IntelMausiVTD.cpp in Sources */,
+				BA1000022519ADB6008C44E8 /* MausiRxPool.cpp in Sources */,
 				CE8DA24C2519ADB6008C44E8 /* nvm.c in Sources */,
 				CE8DA24D2519ADB6008C44E8 /* manage.c in Sources */,
 				CE8DA24E2519ADB6008C44E8 /* ich8lan.c in Sources */,
@@ -434,6 +445,8 @@
 				D36B91031C41CAB900C1EB37 /* phy.c in Sources */,
 				D3F318A21AB3B0E300DA9D9A /* IntelMausiHardware.cpp in Sources */,
 				D3F318A61AB3B0E300DA9D9A /* IntelMausiSetup.cpp in Sources */,
+				BA1000032519ADB6008C44E8 /* IntelMausiVTD.cpp in Sources */,
+				BA1000042519ADB6008C44E8 /* MausiRxPool.cpp in Sources */,
 				D36B90FF1C41CA9A00C1EB37 /* nvm.c in Sources */,
 				D36B90F91C41CA7D00C1EB37 /* manage.c in Sources */,
 				D36B90EE1C41CA4200C1EB37 /* ich8lan.c in Sources */,
